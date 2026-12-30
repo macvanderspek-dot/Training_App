@@ -670,7 +670,7 @@ function openStartModal(){
 function startSessie(schemaId){
   close_m('m-start');
   const s=db.schemas.find(x=>x.id===schemaId);
-  actSess={schemaId,schemaNaam:s.naam,spiergroep:s.spiergroep,blokA:s.blokA,blokB:s.blokB,blokC:s.blokC,startTime:Date.now(),sets:{},cardioMin:0,cardioType:'loopband',gevoel:3,notitie:''};
+  actSess={schemaId,schemaNaam:s.naam,spiergroep:s.spiergroep,blokA:s.blokA,blokB:s.blokB,blokC:s.blokC,startTime:Date.now(),sets:{},tussen:{A:[],B:[],C:[]},tOpen:null,cardioMin:0,cardioType:'loopband',gevoel:3,notitie:''};
   [...(s.blokA||[]),...(s.blokB||[]),...(s.blokC||[])].forEach(o=>{actSess.sets[o]=[]});
   cardioReset(s.spiergroep);
   timerSec=0;clearInterval(timerInt);timerInt=setInterval(()=>{timerSec++;updTimer()},1000);
@@ -729,6 +729,7 @@ function renderSessie(){
         </table>
       </div>`;
     });
+    html+=tussenCard(blok.ltr);
   });
 
   html+=`<div id="cardio-card"></div>
@@ -739,6 +740,63 @@ function renderSessie(){
   updTimer();
 }
 
+
+/* ── Tussendoor oefeningen (optioneel tussen de blokken) ── */
+const TUSSEN=[
+  {id:'hang',naam:'Dead hang',tijd:true,kg:true,n:1,def:{kg:'',reps:45},sug:'1 x 45-60 sec, eventueel zonder extra gewicht',tip:'Blijft de schouder de dag erna rustig, dan kan je gewicht toevoegen. Anders zonder gewicht blijven.'},
+  {id:'child',naam:"Child's pose",tijd:true,kg:false,n:2,def:{kg:'',reps:90},sug:'1-2 min, rustig ademen',tip:'Rekt onderrug, lats en heupen. Past bij de rechter onderrugspier.'},
+  {id:'samurai',naam:'Samurai squat',tijd:true,kg:false,n:3,def:{kg:'',reps:30},sug:'3 x 30-45 sec',tip:'Links niet dieper dan prettig, vanwege de heup.'},
+  {id:'rdl',naam:'Eenbenige RDL',tijd:false,kg:true,n:4,def:{kg:20,reps:10},sug:'4 x 10 met 20 kg',tip:'Let op of de rug daarna krampt.'},
+  {id:'book',naam:'Open book (bovenlichaam)',tijd:false,kg:false,n:2,def:{kg:'',reps:8},sug:'2 x 8 per kant',tip:'Draai in de borstrug, klein en pijnvrij houden.'}
+];
+function tussenDef(naam){return TUSSEN.find(function(t){return t.naam===naam})}
+function tussenGebruikt(){var a=actSess.tussen||{};return [].concat(a.A||[],a.B||[],a.C||[])}
+function tussenToggle(l){actSess.tOpen=(actSess.tOpen===l?null:l);renderSessie()}
+function tussenPick(l,naam){
+  if(!actSess.tussen)actSess.tussen={A:[],B:[],C:[]};
+  if(tussenGebruikt().indexOf(naam)>=0)return;
+  actSess.tussen[l].push(naam);
+  if(!actSess.sets[naam])actSess.sets[naam]=[];
+  actSess.tOpen=null;renderSessie();
+}
+function tussenWeg(l,naam){
+  var a=actSess.tussen[l];a.splice(a.indexOf(naam),1);
+  delete actSess.sets[naam];
+  renderSessie();
+}
+function tussenCard(l){
+  if(!actSess.tussen)actSess.tussen={A:[],B:[],C:[]};
+  var h='',gekozen=actSess.tussen[l]||[];
+  gekozen.forEach(function(naam){
+    var d=tussenDef(naam);if(!d)return;
+    var sets=actSess.sets[naam]||[],prev=getPrev(naam),sid=slugify(naam);
+    h+='<div class="oef-card" style="border-left:3px solid var(--blue,#1E88E5)"><div class="oef-name"><span>'+naam+' <span style="font-size:11px;color:var(--muted);font-weight:400">tussendoor</span></span>'
+      +'<span><button class="btn btn-sm" onclick="addSet(\''+esc(naam)+'\','+d.n+')">+ Set</button> <button class="btn btn-ghost btn-sm" onclick="tussenWeg(\''+l+'\',\''+esc(naam)+'\')">Weg</button></span></div>'
+      +'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+d.sug+'. '+d.tip+'</div>'
+      +'<table class="sets-tbl"><thead><tr><th>#</th><th>'+(d.kg?'Kg':'')+'</th><th>'+(d.tijd?'Sec':'Reps')+'</th><th></th></tr></thead><tbody id="tb-'+sid+'">'
+      +(prev?'<tr class="prev-row"><td colspan="4">Vorige: '+prev+'</td></tr>':'')
+      +sets.map(function(x,i){return '<tr><td class="set-num">'+(i+1)+'</td><td>'
+        +(d.kg?'<input type="number" inputmode="decimal" step="0.5" value="'+(x.kg||'')+'" placeholder="—" onchange="updSet(\''+esc(naam)+'\','+i+',\'kg\',this.value)">':'')
+        +'</td><td><input type="number" inputmode="numeric" value="'+(x.reps||'')+'" placeholder="—" onchange="updSet(\''+esc(naam)+'\','+i+',\'reps\',this.value)"></td>'
+        +'<td><button class="btn btn-ghost btn-sm" onclick="delSet(\''+esc(naam)+'\','+i+')">✕</button></td></tr>'}).join('')
+      +'</tbody></table></div>';
+  });
+  var open=actSess.tOpen===l;
+  h+='<button class="btn btn-full" style="margin:2px 0 8px;background:var(--surface2);font-size:13px" onclick="tussenToggle(\''+l+'\')">'+(open?'Sluiten':'+ Tussendoor oefening (optioneel)')+'</button>';
+  if(open){
+    h+='<div class="card" style="margin-bottom:8px"><div class="card-sub" style="margin-bottom:8px">Kies een oefening voor tussen de sets</div>';
+    var gebruikt=tussenGebruikt();
+    TUSSEN.forEach(function(d){
+      var uit=gebruikt.indexOf(d.naam)>=0;
+      h+='<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border);'+(uit?'opacity:.4':'')+'"'+(uit?'':' onclick="tussenPick(\''+l+'\',\''+esc(d.naam)+'\')"')+'>'
+        +'<div style="flex:1"><div style="font-weight:500;font-size:14px">'+d.naam+'</div><div style="font-size:12px;color:var(--muted)">'+d.sug+(uit?' (al gekozen)':'')+'</div></div>'
+        +(uit?'':'<span style="color:var(--muted);font-size:20px">+</span>')+'</div>';
+    });
+    h+='</div>';
+  }
+  return h;
+}
+
 function esc(s){return s.replace(/'/g,"\\'")}
 function slugify(s){return s.replace(/[^a-zA-Z0-9]/g,'_')}
 
@@ -746,7 +804,7 @@ function addSet(oef,maxSets){
   const cur=(actSess.sets[oef]||[]).length;
   if(!actSess.sets[oef])actSess.sets[oef]=[];
   const prev=getPrevSets(oef);
-  const prevSet=prev[cur]||prev[prev.length-1]||{};
+  const td=tussenDef(oef);const prevSet=prev[cur]||prev[prev.length-1]||(td?td.def:{});
   actSess.sets[oef].push({kg:prevSet.kg||'',reps:prevSet.reps||''});
   renderSessie();
 }
@@ -757,7 +815,7 @@ function getPrev(oef){
   const prev=db.sessions.slice().reverse().find(s=>s.sets&&s.sets[oef]&&s.sets[oef].length);
   if(!prev)return null;
   const s=prev.sets[oef];const last=s[s.length-1];
-  return `${s.length}x ${last.kg||'—'}kg × ${last.reps||'—'} reps`;
+  const td=tussenDef(oef);if(td&&td.tijd)return `${s.length}x ${last.reps||'—'} sec`;return `${s.length}x ${last.kg||'—'}kg × ${last.reps||'—'} reps`;
 }
 function getPrevSets(oef){
   const prev=db.sessions.slice().reverse().find(s=>s.sets&&s.sets[oef]&&s.sets[oef].length);
